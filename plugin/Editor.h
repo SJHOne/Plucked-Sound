@@ -55,12 +55,14 @@ class PluckEditor : public juce::AudioProcessorEditor, private juce::Timer
 public:
     static constexpr int width = 1100, height = 790;
     explicit PluckEditor (PluckProcessor&); ~PluckEditor() override { setLookAndFeel (nullptr); } void paint (juce::Graphics&) override; void resized() override; void timerCallback() override;
-    Bench bench; juce::OwnedArray<Card> cards; Tag about { "About" }; About card;
+    /** The PDF: inside the plugin's own folder, or beside the program that runs alone. A program is given to test this. */
+    static juce::File manualFor (const juce::File& program);
+    Bench bench; juce::OwnedArray<Card> cards; Tag help { "Help" }, about { "About" }; About card;
 private:
     using State = juce::AudioProcessorValueTreeState;
     struct Control { std::unique_ptr<juce::Component> part; juce::String label; std::unique_ptr<State::SliderAttachment> slider; std::unique_ptr<State::ButtonAttachment> button; std::unique_ptr<State::ComboBoxAttachment> box; };
     struct Group { juce::String title; juce::Rectangle<int> area; }; std::vector<Group> groups; std::vector<Control> controls;
     void knob (int x, int y, const char* id, const char* label, const char* tip); void lever (int x, int y, int w, const char* id, const char* label, const char* tip); void choice (int x, int y, int w, const char* id, const char* label, const char* tip); void common (juce::Component&, juce::SettableTooltipClient&, const char* id, const char* tip);
-    void save(); juce::File inDocuments() const;
+    void openManual(); void save(); juce::File inDocuments() const;
     PluckProcessor& processor; art::Look style; art::Backdrop backdrop; juce::Component content; juce::ComboBox presets; juce::TextButton again { "Play again" }, keeper { "Keep this sound" }, saver { "Save as WAV..." }; Handle handle; std::unique_ptr<juce::FileChooser> chooser; juce::TooltipWindow tips { this, 700 }; int seen = -1, bar = -1; juce::String said;
 };

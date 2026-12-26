@@ -98,6 +98,16 @@ void About::paint (Graphics& g)
 
 // The window.
 File PluckEditor::inDocuments() const { return File::getSpecialLocation (File::userDocumentsDirectory).getChildFile ("Plucked Sound").getNonexistentChildFile ("Pluck " + Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S"), ".wav"); }
+File PluckEditor::manualFor (const File& program)
+{
+    const String name ("Plucked Sound Manual.pdf"); for (auto& f : { program.getSiblingFile (name), program.getParentDirectory().getSiblingFile ("Resources").getChildFile (name) }) if (f.existsAsFile()) return f;
+    return {};
+}
+void PluckEditor::openManual()
+{
+    const auto f = manualFor (File::getSpecialLocation (File::currentExecutableFile));
+    if (f == File() || ! f.startAsProcess()) AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Plucked Sound", "The manual could not be opened. It is \"Plucked Sound Manual.pdf\", which came with the plugin.");
+}
 void PluckEditor::save()
 {
     chooser = std::make_unique<FileChooser> ("Save this pluck", inDocuments(), "*.wav");
@@ -132,6 +142,7 @@ PluckEditor::PluckEditor (PluckProcessor& p) : AudioProcessorEditor (p), bench (
     y = 664; groups.push_back ({ "Razor blade", { 14, y, 286, 118 } }); lever (28, y + 32, 110, "over", "Turn over", "Each note backwards. Chop sets how long it is"); lever (28, y + 72, 90, "chop", "Chop", "Cuts each note to a length, in time with the song"); choice (160, y + 77, 122, "choplength", "Length", "The length of each piece of tape");
     groups.push_back ({ "Echo", { 308, y, 498, 118 } }); lever (322, y + 50, 62, "echo", "On", "Repeats off tape"); choice (400, y + 55, 122, "echosync", "Step", "In time with the song, or free"); x = 590; for (const K& k : { K { "echotime", "Time", "When it is free: the time between repeats" }, { "again", "Repeats", "How much goes round again" }, { "echomuch", "Amount", "How loud the repeats are" } }) { knob (x, y, k.id, k.name, k.help); x += 80; }
     groups.push_back ({ "Plate", { 814, y, 272, 118 } }); lever (828, y + 50, 62, "plate", "On", "A big metal plate, for reverberation"); knob (1040, y, "platemuch", "Amount", "How loud it is");
+    content.addAndMakeVisible (help); help.setBounds (802, 9, 48, 25); help.setTooltip ("Opens the manual, a PDF"); help.onClick = [this] { openManual(); };
     content.addAndMakeVisible (about); about.setBounds (856, 9, 52, 25); about.setTooltip ("What this is"); about.onClick = [this] { card.show(); }; content.addChildComponent (card); card.setBounds (0, 0, width, height);
     setResizable (true, true); getConstrainer()->setFixedAspectRatio ((double) width / height); setResizeLimits (width * 2 / 3, height * 2 / 3, width * 2, height * 2); setSize (width, height); timerCallback(); startTimerHz (40);
 }
@@ -143,7 +154,7 @@ void PluckEditor::timerCallback()
 void PluckEditor::paint (Graphics& g)
 {
     g.addTransform (AffineTransform::scale ((float) getWidth() / width)); g.setImageResamplingQuality (Graphics::mediumResamplingQuality); backdrop.draw (g, 0);
-    g.setFont (art::face (18.5f, true)); art::gold (g, "Plucked Sound", { 30, 6, 156, 30 }, Justification::centredLeft); g.setFont (art::face (12, false, true)); art::gold (g, said, { 440, 7, 400, 28 }, Justification::centredLeft); g.setColour (bar > 128 ? Colour (0xffe04a30) : Colour (0xffe2a03c)); g.fillRoundedRectangle (922.0f, 19.0f, (float) bar, 5.0f, 2);
+    g.setFont (art::face (18.5f, true)); art::gold (g, "Plucked Sound", { 30, 6, 156, 30 }, Justification::centredLeft); g.setFont (art::face (12, false, true)); art::gold (g, said, { 440, 7, 350, 28 }, Justification::centredLeft); g.setColour (bar > 128 ? Colour (0xffe04a30) : Colour (0xffe2a03c)); g.fillRoundedRectangle (922.0f, 19.0f, (float) bar, 5.0f, 2);
     g.setFont (art::face (12.5f, true)); for (auto& x : groups) art::engraved (g, x.title, x.area.toFloat().withTrimmedLeft (22).withTrimmedTop (4).withHeight (18), Justification::centredLeft);
     g.setFont (art::face (11)); for (auto& c : controls) if (c.label.isNotEmpty()) { const auto r = c.part->getBounds().toFloat(); art::engraved (g, c.label, { r.getX() - (c.slider ? 6.0f : -2.0f), r.getY() - (c.slider ? 14.0f : 17.0f), r.getWidth() + 12, 15 }, c.slider ? Justification::centred : Justification::centredLeft); }
 }
