@@ -1,0 +1,19 @@
+PLUCKED SOUND
+A VST3 instrument for 64-bit Windows 10 or later.
+
+TO INSTALL
+1. Close your music program.
+2. Copy the "Plucked Sound.vst3" folder into this one, making it if it is not there:
+     %LOCALAPPDATA%\Programs\Common\VST3
+   (Paste that line into the address bar of File Explorer.)
+3. Start your music program. If the plugin is not listed, scan for plugins again.
+
+The manual is "Plucked Sound Manual.pdf", beside this file. The Help button opens it too.
+
+TO BEGIN, press on the string, pull it, and let go. Where you hold it is the tone, and how far you pull is the force.
+Then play some low keys: they pluck it at the same place.
+
+LICENCE
+Copyright (C) 2026 Stephen Hobley. Free software, with no warranty, under the GNU Affero General Public License, version 3: see LICENSE.txt and NOTICE.txt.
+
+Not made or endorsed by the BBC.
