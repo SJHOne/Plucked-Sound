@@ -1,74 +1,150 @@
 #include "Editor.h"
 using namespace juce;
-static const Colour ink (0xffe9e2d0), dim (0xff9c9686), panel (0xff3a3d3b), dark (0xff232524), brass (0xffd2a24a);
 
-Bench::Bench (PluckProcessor& p) : processor (p) { setTooltip ("Press on the string, pull it, and let go. Where you hold it and how far you pull are the sound. Keys pluck it at the same place."); setMouseCursor (MouseCursor::PointingHandCursor); setTitle ("The string"); startTimerHz (40); }
-Point<float> Bench::end (int i) const { return { i == 0 ? 90.0f : (float) getWidth() - 90.0f, (float) getHeight() * 0.5f }; }
-void Bench::timerCallback()
+// The string.
+Bench::Bench (PluckProcessor& p) : processor (p) { setTooltip ("Press on the string, pull it, and let go. Where you hold it and how far you pull are the sound. Keys pluck it at the same place"); setTitle ("The string"); }
+Point<float> Bench::end (int i) const { static const float x[3][2] { { 125, 975 }, { 158, 954 }, { 150, 950 } }; return { x[jlimit (0, 2, kind())][i], middle }; }
+void Bench::look()
 {
-    if (const int n = processor.plucks; n != seen) { seen = n; swing = 1; } const float l = processor.level; const float was = swing; swing = jmin (1.0f, l * 2.2f); shake += 1.9f; if (! held) where = processor.state.getRawParameterValue ("place")->load();
-    if (held || was > 0.002f || swing > 0.002f) repaint();
+    const float was = swing, at = where; swing = jmin (1.0f, processor.level * 2.2f); if (swing < 0.004f) swing = 0; shake += 1.9f; if (! held) where = processor.state.getRawParameterValue ("place")->load();
+    if (held || was > 0 || swing > 0 || std::abs (at - where) > 1e-4f || shown != kind()) { shown = kind(); repaint(); }
 }
-void Bench::mouseDown (const MouseEvent& e) { const auto a = end (0), b = end (1); if (e.position.x < a.x || e.position.x > b.x || std::abs (e.position.y - a.y) > 60) return; held = true; where = (e.position.x - a.x) / (b.x - a.x); pull = 0; mouseDrag (e); }
-void Bench::mouseDrag (const MouseEvent& e) { if (! held) return; pull = jlimit (-90.0f, 90.0f, e.position.y - end (0).y); repaint(); }
+void Bench::mouseMove (const MouseEvent& e) { const auto a = end (0), b = end (1); const bool n = e.position.x > a.x && e.position.x < b.x && std::abs (e.position.y - middle) < 40; setMouseCursor (n ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor); if (n != near) { near = n; repaint(); } }
+void Bench::mouseDown (const MouseEvent& e) { const auto a = end (0), b = end (1); if (e.position.x < a.x + 5 || e.position.x > b.x - 5 || std::abs (e.position.y - middle) > 40) return; held = true; where = (e.position.x - a.x) / (b.x - a.x); mouseDrag (e); }
+void Bench::mouseDrag (const MouseEvent& e) { if (! held) return; pull = jlimit (-most, most, e.position.y - middle); repaint(); }
 void Bench::mouseUp (const MouseEvent&)
 {
-    if (! held) return; held = false; const float much = std::abs (pull) / 90; pull = 0; repaint(); if (much < 0.04f) return;
+    if (! held) return; held = false; const float much = std::abs (pull) / most; pull = 0; repaint(); if (much < 0.04f) return;
     // The two halves of a string are alike, so the place counts from the nearer end.
-    auto* p = processor.state.getParameter ("place"); const float near = jlimit (0.02f, 0.5f, jmin (where, 1 - where)); p->beginChangeGesture(); p->setValueNotifyingHost (p->convertTo0to1 (near)); p->endChangeGesture(); processor.pluckNow (jlimit (0.1f, 1.0f, much));
+    auto* p = processor.state.getParameter ("place"); p->beginChangeGesture(); p->setValueNotifyingHost (p->convertTo0to1 (jlimit (0.02f, 0.5f, jmin (where, 1 - where)))); p->endChangeGesture(); processor.pluckNow (jlimit (0.1f, 1.0f, much));
+}
+void Bench::strand (Graphics& g, const Path& p, float alpha) const
+{
+    auto stroke = [&] (Colour c, float w, float down = 0, float across = 0) { g.setColour (c.withMultipliedAlpha (alpha)); g.strokePath (p, PathStrokeType (w, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation (across, down)); };
+    const int k = kind(); const float w = k == 0 ? 2.4f : k == 1 ? 5.0f : 6.0f, high = k == 0 ? 9.0f : 7.0f; const bool still = alpha >= 1;       // a string that is a blur needs no fine detail
+    if (still) for (int i = 0; i < 3; ++i) stroke (Colours::black.withAlpha (0.13f), w + 1.6f * (float) i, high, high * 0.6f);
+    if (k == 0) { stroke (Colour (0xff4b5054), 2.4f); stroke (Colour (0xffb9c0c4), 1.5f, -0.3f); if (still) stroke (Colours::white, 0.6f, -0.6f); }
+    else if (k == 1) { stroke (Colour (0xff6f5630), 5); stroke (Colour (0xffb99b63), 3.6f, -0.4f); if (! still) return; Path d; const float dash[] = { 2.4f, 2.6f }; PathStrokeType (2.4f).createDashedStroke (d, p, dash, 2, AffineTransform::translation (0, -0.7f), 2); g.setColour (Colour (0xffe0c892).withMultipliedAlpha (alpha)); g.fillPath (d); }
+    else { stroke (Colour (0xff6d2317), 6); stroke (Colour (0xffb5452f), 4.6f, -0.4f); if (still) stroke (Colour (0xffe08a70), 1.3f, -1.5f); }
 }
 void Bench::paint (Graphics& g)
 {
-    const auto r = getLocalBounds().toFloat(); g.setColour (Colour (0xff6b5136)); g.fillRoundedRectangle (r, 6); const auto a = end (0), b = end (1); const int k = kind();
-    if (k == 0) { g.setColour (Colour (0xff8d9391)); g.fillRect (Rectangle<float> (a.x - 26, a.y - 56, b.x - a.x + 52, 112)); g.setColour (Colour (0xffb4bab7)); g.fillRect (Rectangle<float> (a.x - 26, a.y - 56, b.x - a.x + 52, 9)); g.fillRect (Rectangle<float> (a.x - 26, a.y + 47, b.x - a.x + 52, 9)); g.fillRect (Rectangle<float> (a.x - 26, a.y - 56, 9, 112)); g.fillRect (Rectangle<float> (b.x + 17, a.y - 56, 9, 112)); }
-    else if (k == 1) { g.setColour (Colour (0xffb58d58)); g.fillRect (Rectangle<float> (a.x - 40, a.y - 84, 190, 168)); g.setColour (Colour (0xffd8c9a4)); g.drawRect (Rectangle<float> (a.x - 40, a.y - 84, 190, 168), 7); g.setColour (Colour (0xffc79a5b)); g.fillRoundedRectangle (Rectangle<float> (b.x - 6, a.y - 88, 13, 176), 6); }
-    else { g.setColour (Colour (0xff9a7a4e)); g.fillRoundedRectangle (Rectangle<float> (a.x - 16, a.y - 46, b.x - a.x + 32, 92), 8); g.setColour (Colour (0xff4e3a22)); g.fillRoundedRectangle (Rectangle<float> (a.x + 24, a.y - 32, b.x - a.x - 48, 64), 6); }
-    const Colour c = k == 0 ? Colour (0xfff2f4f3) : k == 1 ? Colour (0xffe8d9b0) : Colour (0xffc9553a); const float thick = k == 0 ? 2.2f : k == 1 ? 4.5f : 7.0f;
-    auto draw = [&] (float bow, float alpha) { Path p; p.startNewSubPath (a); if (held) p.lineTo (a.x + where * (b.x - a.x), a.y + pull); else for (int i = 1; i < 40; ++i) { const float t = (float) i / 40; p.lineTo (a.x + t * (b.x - a.x), a.y + bow * std::sin (t * MathConstants<float>::pi)); } p.lineTo (b); g.setColour (c.withAlpha (alpha)); g.strokePath (p, PathStrokeType (thick, PathStrokeType::curved, PathStrokeType::rounded)); };
-    if (held || swing < 0.01f) draw (0, 1); else { const float w = 26 * swing; for (int i = 0; i < 7; ++i) draw (w * std::sin (shake + (float) i * 0.9f), 0.24f); }
-    if (! held) for (float t : { where, 1 - where }) { const float x = a.x + t * (b.x - a.x); g.setColour (brass.withAlpha (0.85f)); Path m; m.addTriangle (x - 6, a.y + 74, x + 6, a.y + 74, x, a.y + 63); g.fillPath (m); }
-    g.setColour (ink.withAlpha (0.9f)); g.setFont (FontOptions (13)); g.drawText (held ? String (roundToInt (100 * std::abs (pull) / 90)) + "% pulled" : MidiMessage::getMidiNoteName (processor.lastNote, true, true, 3) + "   pull the string and let go", getLocalBounds().reduced (10, 6), Justification::bottomRight);
+    if (kind() > 0) { g.setImageResamplingQuality (Graphics::mediumResamplingQuality); chest.draw (g, kind()); }
+    const auto a = end (0), b = end (1); const bool band = kind() == 2;
+    auto shape = [&] (float bow, float side) { Path p; const float y = middle + side; p.startNewSubPath (a.x, y); if (held && side <= 0) p.lineTo (a.x + where * (b.x - a.x), y + pull); else if (bow != 0) for (int i = 1; i < 20; ++i) { const float t = (float) i / 20; p.lineTo (a.x + t * (b.x - a.x), y + bow * std::sin (t * MathConstants<float>::pi)); } p.lineTo (b.x, y); return p; };
+    auto draw = [&] (float bow, float alpha)
+    {
+        if (! band) { strand (g, shape (bow, 0), alpha); return; }
+        // A band goes round both pegs and comes back.
+        auto p = shape (bow, -8.5f); p.addCentredArc (b.x, middle, 8.5f, 8.5f, 0, 0, MathConstants<float>::pi); auto q = shape (bow * 0.35f, 8.5f); q.addCentredArc (a.x, middle, 8.5f, 8.5f, 0, MathConstants<float>::pi, MathConstants<float>::twoPi, true); strand (g, q, alpha); strand (g, p, alpha);
+    };
+    if (held || swing <= 0) draw (0, 1); else { const float w = (kind() == 0 ? 15.0f : 24.0f) * swing; for (int i = 0; i < 5; ++i) draw (w * std::sin (shake + (float) i * 1.26f), kind() == 0 ? 0.55f : 0.36f); }
+    if (! held) for (float t : { where, 1 - where })          // chalk, where the keys pluck it
+    { const float x = a.x + t * (b.x - a.x), y = 246; g.setColour (Colours::white.withAlpha (near ? 0.85f : 0.6f)); Path m; m.startNewSubPath (x - 6, y + 9); m.lineTo (x, y); m.lineTo (x + 6, y + 9); g.strokePath (m, PathStrokeType (2.2f, PathStrokeType::curved, PathStrokeType::rounded)); if (where > 0.49f) break; }
 }
 
-struct PluckEditor::Face : Component
+// The cards.
+Card::Card (PluckProcessor& p, int i) : processor (p), index (i) { setMouseCursor (MouseCursor::PointingHandCursor); setRepaintsOnMouseActivity (true); refresh(); }
+void Card::refresh() { setTitle ("Store " + String (index + 1) + ": " + processor.describe (index)); setTooltip (processor.kept (index) ? processor.describe (index) + ". Click to bring it back and hear it. Right-click to replace or clear it" : "Empty. Click to keep the present sound here"); repaint(); }
+void Card::choose (int what) { if (what == 1) processor.keep (index); else if (what == 2) processor.clear (index); else if (what == 3) { processor.recall (index); processor.playAgain(); } }
+void Card::mouseDown (const MouseEvent& e)
 {
-    PluckEditor& e; explicit Face (PluckEditor& o) : e (o) {}
-    void paint (Graphics& g) override
-    {
-        g.fillAll (dark); g.setColour (ink); g.setFont (FontOptions (24, Font::bold)); g.drawText ("Plucked Sound", 20, 10, 300, 30, Justification::centredLeft);
-        for (auto& x : e.groups) { g.setColour (panel); g.fillRoundedRectangle (x.area.toFloat(), 5); g.setColour (brass); g.setFont (FontOptions (13, Font::bold)); g.drawText (x.title, x.area.reduced (10, 5).removeFromTop (18), Justification::centredLeft); }
-    }
-};
-void PluckEditor::group (const char* title, Rectangle<int> r) { groups.push_back ({ title, r }); }
-void PluckEditor::add (Rectangle<int> r, const char* id, const char* text, const char* tip)
-{
-    Control c; auto* p = processor.state.getParameter (id); auto common = [&] (auto& x) { x.setTitle (p->getName (64)); x.setTooltip (tip); back->addAndMakeVisible (x); };
-    if (dynamic_cast<AudioParameterBool*> (p) != nullptr) { auto b = std::make_unique<ToggleButton> (text); b->setBounds (r); common (*b); c.button = std::make_unique<State::ButtonAttachment> (processor.state, id, *b); c.part = std::move (b); }
-    else
-    {
-        c.label = std::make_unique<Label> (String(), text); c.label->setFont (FontOptions (12)); c.label->setColour (Label::textColourId, dim); c.label->setJustificationType (Justification::centred); c.label->setInterceptsMouseClicks (false, false); c.label->setBounds (r.removeFromTop (16).expanded (6, 0)); back->addAndMakeVisible (*c.label);
-        if (auto* choice = dynamic_cast<AudioParameterChoice*> (p)) { auto b = std::make_unique<ComboBox>(); b->addItemList (choice->choices, 1); b->setBounds (r.withHeight (24)); common (*b); c.box = std::make_unique<State::ComboBoxAttachment> (processor.state, id, *b); c.part = std::move (b); }
-        else { auto s = std::make_unique<Slider> (Slider::RotaryHorizontalVerticalDrag, Slider::TextBoxBelow); s->setTextBoxStyle (Slider::TextBoxBelow, false, r.getWidth(), 16); s->setBounds (r); common (*s); c.slider = std::make_unique<State::SliderAttachment> (processor.state, id, *s); s->setTextValueSuffix (p->getLabel() == "c/s" || p->getLabel() == "ms" || p->getLabel() == "dB" ? " " + p->getLabel() : String()); s->setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue())); c.part = std::move (s); }
-    }
-    controls.push_back (std::move (c));
+    if (! e.mods.isPopupMenu()) return; PopupMenu m; const bool full = processor.kept (index); m.addItem (3, "Use and play", full); m.addItem (1, full ? "Replace with the present sound" : "Keep the present sound here"); m.addItem (2, "Clear", full);
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (this), [safe = SafePointer<Card> (this)] (int r) { if (safe != nullptr) safe->choose (r); });
 }
+void Card::mouseUp (const MouseEvent& e) { if (! e.mods.isPopupMenu() && getLocalBounds().contains (e.getPosition())) choose (processor.kept (index) ? 3 : 1); }
+void Card::paint (Graphics& g)
+{
+    // Laid down by hand: never quite straight.
+    const float turned[] = { -0.7f, 0.8f, -0.3f, 0.6f, -0.9f, 0.3f, 0.9f, -0.5f }; const auto r = getLocalBounds().toFloat().reduced (3, 2.5f); g.addTransform (AffineTransform::rotation (degreesToRadians (turned[index]), r.getCentreX(), r.getCentreY()));
+    for (int k = 3; k > 0; --k) { g.setColour (Colours::black.withAlpha (0.16f)); g.fillRoundedRectangle (r.translated (0.6f * (float) k, 0.8f * (float) k), 1.5f); }
+    const bool full = processor.kept (index); g.setColour (isMouseOver() ? Colour (0xfffbf2d8) : Colour (0xffe6dcc2)); g.fillRect (r); g.setColour (Colour (0x507896aa)); for (int k = 0; k < 3; ++k) g.fillRect (r.getX(), r.getY() + 26 + 13 * (float) k, r.getWidth(), 0.7f);
+    g.setFont (art::face (12, true)); g.setColour (full ? art::red : art::ink.withAlpha (0.5f)); g.drawText (String (index + 1), r.reduced (5, 3).removeFromTop (15), Justification::left); if (! full) return;
+    g.setFont (art::face (11)); g.setColour (art::pencil); g.drawText (MidiMessage::getMidiNoteName (processor.storedNote (index), true, true, 3), r.reduced (5, 3).removeFromTop (15), Justification::right);
+    // The string being pulled, in the place where it was.
+    const int kind = processor.storedKind (index); const auto a = r.reduced (9, 0).withTop (r.getY() + 27).withHeight (16); const float x = a.getX() + a.getWidth() * processor.storedPlace (index); Path p; p.startNewSubPath (a.getX(), a.getY()); p.lineTo (x, a.getBottom()); p.lineTo (a.getRight(), a.getY()); g.setColour (kind == 0 ? art::pencil : kind == 1 ? Colour (0xff8a6a35) : Colour (0xffa83c28)); g.strokePath (p, PathStrokeType (kind == 0 ? 1.4f : kind == 1 ? 2.4f : 3.2f, PathStrokeType::curved, PathStrokeType::rounded)); for (float e : { a.getX(), a.getRight() }) g.fillEllipse (Rectangle<float> (5, 5).withCentre ({ e, a.getY() }));
+    g.setFont (art::face (8.5f, false, true)); g.setColour (art::pencil); const auto words = StringArray::fromTokens (processor.describe (index), ",", ""); g.drawFittedText (words.size() > 1 ? words[1].trim() + (words.size() > 2 ? " +" + String (words.size() - 2) : String()) : words[0], r.reduced (4, 2).removeFromBottom (13).toNearestInt(), Justification::centred, 1, 0.8f);
+}
+
+void Handle::paint (Graphics& g)
+{
+    // A luggage label.
+    g.addTransform (AffineTransform::rotation (-0.008f, (float) getWidth() / 2, (float) getHeight() / 2)); const auto r = getLocalBounds().toFloat().reduced (2, 2.5f); Path p; p.startNewSubPath (r.getX() + 11, r.getY()); p.lineTo (r.getTopRight()); p.lineTo (r.getBottomRight()); p.lineTo (r.getX() + 11, r.getBottom()); p.lineTo (r.getX(), r.getBottom() - 8); p.lineTo (r.getX(), r.getY() + 8); p.closeSubPath();
+    for (int k = 3; k > 0; --k) { g.setColour (Colours::black.withAlpha (0.16f)); g.fillPath (p, AffineTransform::translation (0.6f * (float) k, 0.7f * (float) k)); } g.setColour (Colour (isMouseOver() ? 0xffdcb87c : 0xffceaa70)); g.fillPath (p);
+    const Point<float> eye (r.getX() + 13, r.getCentreY()); g.setColour (art::red); g.fillEllipse (Rectangle<float> (10, 10).withCentre (eye)); g.setColour (Colour (0xff1e140e)); g.fillEllipse (Rectangle<float> (4, 4).withCentre (eye)); g.setColour (art::ink); g.setFont (art::face (12.5f)); g.drawText ("Drag as WAV", r, Justification::centred);
+}
+void Handle::mouseDrag (const MouseEvent& e)
+{
+    if (dragging || e.getDistanceFromDragStart() < 6 || make == nullptr) return;
+    dragging = true; if (const auto f = make(); f.existsAsFile()) DragAndDropContainer::performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this);
+}
+void Tag::paintButton (Graphics& g, bool over, bool down)
+{
+    const auto r = getLocalBounds().toFloat().reduced (1); g.setColour (paper ? Colour (over ? 0xffd9c9a0 : 0xffe6dcc2) : Colours::black.withAlpha (over ? 0.2f : 0.45f)); g.fillRoundedRectangle (r, 4); g.setColour (paper ? art::red : art::gilt.withAlpha (over ? 1.0f : 0.75f)); g.drawRoundedRectangle (r, 4, hasKeyboardFocus (true) ? 2.0f : 1.0f);
+    g.setFont (art::face (12)); const auto t = r.translated (0, down ? 1.0f : 0.0f); if (paper) { g.setColour (art::ink); g.drawText (getButtonText(), t, Justification::centred); } else art::gold (g, getButtonText(), t, Justification::centred);
+}
+
+About::About() { setTitle ("About Plucked Sound"); setDescription ("Inspired by the plucked strings of Delia Derbyshire and Dick Mills at the BBC Radiophonic Workshop."); setWantsKeyboardFocus (true); setFocusContainerType (FocusContainerType::keyboardFocusContainer); addAndMakeVisible (done); done.onClick = [this] { close(); }; }
+void About::show() { setVisible (true); toFront (false); if (isShowing()) done.grabKeyboardFocus(); }
+bool About::keyPressed (const KeyPress& k) { if (k == KeyPress::escapeKey) close(); return true; }
+void About::resized() { done.setBounds (card().toNearestInt().removeFromBottom (84).withSizeKeepingCentre (96, 28)); }
+void About::paint (Graphics& g)
+{
+    g.fillAll (Colours::black.withAlpha (0.62f)); auto r = card(); for (int k = 6; k > 0; --k) { g.setColour (Colours::black.withAlpha (0.1f)); g.fillRoundedRectangle (r.translated (0, 1.5f * (float) k).expanded ((float) k), 5); }
+    g.setColour (Colour (0xfff6ecd2)); g.fillRoundedRectangle (r, 3); g.setColour (art::red); g.drawRect (r.reduced (10), 1.5f); g.drawRect (r.reduced (14), 0.6f); r = r.reduced (56, 30); auto line = [&] (const String& t, float high, Font f, Colour c) { g.setFont (f); g.setColour (c); g.drawFittedText (t, r.removeFromTop (high).toNearestInt(), Justification::centred, 5, 1.0f); };
+    line ("Plucked Sound", 40, art::face (27, true), art::ink); line ("Version " JucePlugin_VersionString, 20, art::face (11.5f), art::pencil); r.removeFromTop (18); line ("Inspired by the plucked strings of Delia Derbyshire and Dick Mills at the BBC Radiophonic Workshop", 50, art::face (15, false, true), art::ink); r.removeFromTop (14);
+    line (String::fromUTF8 ("Copyright \xc2\xa9 2026 Stephen Hobley. Free software, with no warranty, under the GNU Affero General Public License, version 3. An independent project, not made or endorsed by the BBC."), 48, art::face (10.5f), art::pencil);
+}
+
+// The window.
+File PluckEditor::inDocuments() const { return File::getSpecialLocation (File::userDocumentsDirectory).getChildFile ("Plucked Sound").getNonexistentChildFile ("Pluck " + Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S"), ".wav"); }
+void PluckEditor::save()
+{
+    chooser = std::make_unique<FileChooser> ("Save this pluck", inDocuments(), "*.wav");
+    chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting, [this] (const FileChooser& c) { const auto f = c.getResult(); if (f != File() && ! processor.writeWav (f.withFileExtension ("wav"))) AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Plucked Sound", "That file could not be written."); });
+}
+void PluckEditor::common (Component& c, SettableTooltipClient& t, const char* id, const char* tip) { c.setTitle (processor.state.getParameter (id)->getName (64)); t.setTooltip (tip); content.addAndMakeVisible (c); }
+void PluckEditor::knob (int x, int y, const char* id, const char* text, const char* tip)
+{
+    Control c; auto* p = processor.state.getParameter (id); auto s = std::make_unique<Slider> (Slider::RotaryHorizontalVerticalDrag, Slider::TextBoxBelow); s->setTextBoxStyle (Slider::TextBoxBelow, false, 66, 15); s->setColour (Slider::textBoxTextColourId, Colour (0xff15171a)); s->setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack); s->setBounds (x - 33, y + 34, 66, 73); common (*s, *s, id, tip); c.slider = std::make_unique<State::SliderAttachment> (processor.state, id, *s);
+    const auto unit = p->getLabel(); if (unit == "c/s" || unit == "ms" || unit == "dB") s->setTextValueSuffix (" " + unit); s->setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue())); c.label = text; c.part = std::move (s); controls.push_back (std::move (c));
+}
+void PluckEditor::lever (int x, int y, int w, const char* id, const char* text, const char* tip) { Control c; auto b = std::make_unique<ToggleButton> (text); b->setBounds (x - 9, y - 6, w + 9, 46); common (*b, *b, id, tip); c.button = std::make_unique<State::ButtonAttachment> (processor.state, id, *b); c.part = std::move (b); controls.push_back (std::move (c)); }
+void PluckEditor::choice (int x, int y, int w, const char* id, const char* text, const char* tip) { Control c; auto b = std::make_unique<ComboBox>(); b->addItemList (dynamic_cast<AudioParameterChoice*> (processor.state.getParameter (id))->choices, 1); b->setBounds (x, y, w, 24); common (*b, *b, id, tip); c.box = std::make_unique<State::ComboBoxAttachment> (processor.state, id, *b); c.label = text; c.part = std::move (b); controls.push_back (std::move (c)); }
 
 PluckEditor::PluckEditor (PluckProcessor& p) : AudioProcessorEditor (p), bench (p), processor (p)
 {
-    look.setColour (Slider::rotarySliderFillColourId, brass); look.setColour (Slider::thumbColourId, ink); look.setColour (Slider::rotarySliderOutlineColourId, dark); look.setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack); look.setColour (Slider::textBoxTextColourId, ink); look.setColour (ComboBox::backgroundColourId, dark); look.setColour (ComboBox::outlineColourId, dim.withAlpha (0.4f)); look.setColour (ToggleButton::tickColourId, brass); setLookAndFeel (&look);
-    back = std::make_unique<Face> (*this); addAndMakeVisible (*back); back->setBounds (0, 0, width, height); back->addAndMakeVisible (bench); bench.setBounds (20, 50, width - 40, 200);
-    presets.addItemList (PluckProcessor::presetNames(), 1); presets.setTextWhenNothingSelected ("Presets"); presets.setTitle ("Presets"); presets.setBounds (width - 340, 14, 320, 26); presets.onChange = [this] { processor.usePreset (presets.getSelectedItemIndex()); }; back->addAndMakeVisible (presets);
-    const int k = 62, h = 86; int y = 260; auto knob = [&] (int x, int row, const char* id, const char* text, const char* tip) { add ({ x, row, k, h }, id, text, tip); };
-    group ("The pluck", { 20, y, 700, 126 }); add ({ 32, y + 28, 120, 44 }, "string", "String", "What is plucked"); add ({ 32, y + 74, 120, 44 }, "way", "Notes", "Copied on tape: one pluck, at another speed for each key. Plucked afresh: each key at its own pitch"); int x = 166;
-    for (auto& c : { std::array<const char*, 3> { "place", "Place", "Where it is plucked: the middle is 0.5. Pulling the string sets this too" }, { "pick", "Pick", "From the ball of the thumb to a hard plectrum" }, { "ring", "Ring", "How long it rings" }, { "body", "Body", "How much of the plate, chest or tin is heard" }, { "slack", "Slack", "How far the pitch falls as the string settles" }, { "buzz", "Buzz", "The string rattles against what holds it" }, { "recorded", "Recorded", "For notes copied on tape: how much higher or lower the first pluck was recorded, in semitones. Higher makes slower, darker copies" }, { "vary", "Vary", "How much one pluck differs from the next" } }) { knob (x, y + 28, c[0], c[1], c[2]); x += 68; }
-    group ("The hand", { 730, y, 310, 126 }); add ({ 742, y + 28, 130, 24 }, "one", "One string", "One note at a time. A key pressed while another is held slides the string to it"); add ({ 742, y + 56, 130, 24 }, "release", "Cut at release", "Letting go of a key cuts the tape. Off, each note rings until it dies"); knob (880, y + 28, "slide", "Slide", "How long a slide takes. At 0 each key plucks again"); knob (960, y + 28, "output", "Output", "Loudness");
-    y = 396; group ("Ring modulator", { 20, y, 408, 126 }); add ({ 32, y + 28, 90, 24 }, "ringmod", "On", "Multiplies the pluck by another tone"); add ({ 32, y + 74, 120, 44 }, "ringway", "Its pitch", "In step with each key, or always the same"); x = 162; for (auto& c : { std::array<const char*, 3> { "ringratio", "Ratio", "When it follows the key: its pitch against the note's" }, { "ringhz", "Fixed at", "When it is fixed: its pitch" }, { "ringmuch", "Amount", "How much is changed" }, { "ringrough", "Rough", "From a clean multiplier to hard-switching diodes" } }) { knob (x, y + 28, c[0], c[1], c[2]); x += 65; }
-    group ("Filter", { 438, y, 346, 126 }); add ({ 450, y + 28, 50, 24 }, "filter", "On", "Takes away, or lifts, part of the sound"); x = 512; for (auto& c : { std::array<const char*, 3> { "lowcut", "Low cut", "Takes away what is below" }, { "highcut", "High cut", "Takes away what is above" }, { "lift", "Lift", "Raises one part" }, { "lifthz", "Lift at", "Which part is raised" } }) { knob (x, y + 28, c[0], c[1], c[2]); x += 66; }
-    group ("Tape", { 794, y, 246, 126 }); add ({ 806, y + 28, 50, 24 }, "tape", "On", "Recorded on tape"); knob (880, y + 28, "drive", "Drive", "How far it is recorded too loud"); knob (960, y + 28, "wobble", "Wobble", "An unsteady machine");
-    y = 532; group ("Razor blade", { 20, y, 250, 98 }); add ({ 32, y + 28, 100, 24 }, "over", "Turn over", "Each note backwards. Chop sets how long it is"); add ({ 32, y + 58, 80, 24 }, "chop", "Chop", "Cuts each note to a length, in time with the song"); add ({ 140, y + 44, 118, 44 }, "choplength", "Length", "The length of each piece of tape");
-    group ("Echo", { 280, y, 500, 98 }); add ({ 292, y + 28, 50, 24 }, "echo", "On", "Repeats off tape"); add ({ 352, y + 28, 120, 44 }, "echosync", "Step", "In time with the song, or free"); x = 490; for (auto& c : { std::array<const char*, 3> { "echotime", "Time", "When it is free: the time between repeats" }, { "again", "Repeats", "How much goes round again" }, { "echomuch", "Amount", "How loud the repeats are" } }) { add ({ x, y + 8, 66, 86 }, c[0], c[1], c[2]); x += 92; }
-    group ("Plate", { 790, y, 250, 98 }); add ({ 802, y + 28, 60, 24 }, "plate", "On", "A big metal plate, for reverberation"); add ({ 900, y + 8, 66, 86 }, "platemuch", "Amount", "How loud it is");
-    setResizable (true, true); getConstrainer()->setFixedAspectRatio ((double) width / height); getConstrainer()->setSizeLimits (width * 2 / 3, height * 2 / 3, width * 2, height * 2); setSize (width, height);
+    setLookAndFeel (&style); addAndMakeVisible (content); content.setInterceptsMouseClicks (false, true); content.addAndMakeVisible (bench); bench.setBounds (0, (int) Bench::top, width, 274);
+    for (int i = 0; i < PluckProcessor::stores; ++i) { auto* c = cards.add (new Card (p, i)); content.addAndMakeVisible (c); c->setBounds (18 + 85 * i, 326, 82, 72); }
+    content.addAndMakeVisible (again); again.setBounds (706, 330, 116, 28); again.setTooltip ("Plucks the string as it was plucked last, with the settings as they are now"); again.onClick = [this] { processor.playAgain(); };
+    content.addAndMakeVisible (keeper); keeper.setBounds (706, 366, 116, 28); keeper.setTooltip ("Puts everything you have set on the first empty card. It is saved with the song"); keeper.onClick = [this] { for (int i = 0; i < PluckProcessor::stores; ++i) if (! processor.kept (i)) { processor.keep (i); break; } };
+    content.addAndMakeVisible (handle); handle.setBounds (834, 327, 244, 34); handle.setMouseCursor (MouseCursor::DraggingHandCursor); handle.setRepaintsOnMouseActivity (true); handle.setTooltip ("Drag from here to a track, a folder or the Studio's window. The file is kept in Documents, Plucked Sound"); handle.make = [this] { const auto f = inDocuments(); return processor.writeWav (f) ? f : File(); };
+    content.addAndMakeVisible (saver); saver.setBounds (836, 366, 240, 28); saver.onClick = [this] { save(); };
+    presets.getProperties().set ("framed", true); presets.addItemList (PluckProcessor::presetNames(), 1); presets.setTextWhenNothingSelected ("Choose a sound"); presets.setTitle ("Presets"); content.addAndMakeVisible (presets); presets.setBounds (190, 9, 230, 24); presets.onChange = [this] { processor.usePreset (presets.getSelectedItemIndex()); };
+
+    int y = 404; groups.push_back ({ "The pluck", { 14, y, 732, 122 } }); choice (28, y + 38, 122, "string", "", "What is plucked"); choice (28, y + 86, 122, "way", "Notes", "Copied on tape: one pluck, at another speed for each key. Plucked afresh: each key at its own pitch");
+    struct K { const char *id, *name, *help; }; int x = 196;
+    for (const K& k : { K { "place", "Place", "Where it is plucked: the middle is 0.5. Pulling the string sets this too" }, { "pick", "Pick", "From the ball of the thumb to a hard plectrum" }, { "ring", "Ring", "How long it rings" }, { "body", "Body", "How much of the plate, chest or box is heard" }, { "slack", "Slack", "How far the pitch falls as the string settles" }, { "buzz", "Buzz", "The string rattles against what holds it" }, { "recorded", "Recorded", "For notes copied on tape: how much higher or lower the first pluck was recorded, in semitones. Higher makes slower, darker copies" }, { "vary", "Vary", "How much one pluck differs from the next" } }) { knob (x, y, k.id, k.name, k.help); x += 71; }
+    groups.push_back ({ "The hand", { 754, y, 332, 122 } }); lever (768, y + 34, 140, "one", "One string", "One note at a time. A key pressed while another is held slides the string to it"); lever (768, y + 74, 140, "release", "Cut at release", "Letting go of a key cuts the tape. Off, each note rings until it dies"); knob (960, y, "slide", "Slide", "How long a slide takes. At 0 each key plucks again"); knob (1040, y, "output", "Output", "Loudness");
+    y = 534; groups.push_back ({ "Ring modulator", { 14, y, 416, 122 } }); lever (28, y + 30, 70, "ringmod", "On", "Multiplies the pluck by another tone"); choice (28, y + 86, 116, "ringway", "Its pitch", "In step with each key, or always the same"); x = 190; for (const K& k : { K { "ringratio", "Ratio", "When it follows the key: its pitch against the note's" }, { "ringhz", "Fixed at", "When it is fixed: its pitch" }, { "ringmuch", "Amount", "How much is changed" }, { "ringrough", "Rough", "From a clean multiplier to hard-switching diodes" } }) { knob (x, y, k.id, k.name, k.help); x += 67; }
+    groups.push_back ({ "Filter", { 438, y, 368, 122 } }); lever (452, y + 50, 62, "filter", "On", "Takes away, or lifts, part of the sound"); x = 556; for (const K& k : { K { "lowcut", "Low cut", "Takes away what is below" }, { "highcut", "High cut", "Takes away what is above" }, { "lift", "Lift", "Raises one part" }, { "lifthz", "Lift at", "Which part is raised" } }) { knob (x, y, k.id, k.name, k.help); x += 70; }
+    groups.push_back ({ "Tape", { 814, y, 272, 122 } }); lever (828, y + 50, 62, "tape", "On", "Recorded on tape"); knob (960, y, "drive", "Drive", "How far it is recorded too loud"); knob (1040, y, "wobble", "Wobble", "An unsteady machine");
+    y = 664; groups.push_back ({ "Razor blade", { 14, y, 286, 118 } }); lever (28, y + 32, 110, "over", "Turn over", "Each note backwards. Chop sets how long it is"); lever (28, y + 72, 90, "chop", "Chop", "Cuts each note to a length, in time with the song"); choice (160, y + 77, 122, "choplength", "Length", "The length of each piece of tape");
+    groups.push_back ({ "Echo", { 308, y, 498, 118 } }); lever (322, y + 50, 62, "echo", "On", "Repeats off tape"); choice (400, y + 55, 122, "echosync", "Step", "In time with the song, or free"); x = 590; for (const K& k : { K { "echotime", "Time", "When it is free: the time between repeats" }, { "again", "Repeats", "How much goes round again" }, { "echomuch", "Amount", "How loud the repeats are" } }) { knob (x, y, k.id, k.name, k.help); x += 80; }
+    groups.push_back ({ "Plate", { 814, y, 272, 118 } }); lever (828, y + 50, 62, "plate", "On", "A big metal plate, for reverberation"); knob (1040, y, "platemuch", "Amount", "How loud it is");
+    content.addAndMakeVisible (about); about.setBounds (856, 9, 52, 25); about.setTooltip ("What this is"); about.onClick = [this] { card.show(); }; content.addChildComponent (card); card.setBounds (0, 0, width, height);
+    setResizable (true, true); getConstrainer()->setFixedAspectRatio ((double) width / height); setResizeLimits (width * 2 / 3, height * 2 / 3, width * 2, height * 2); setSize (width, height); timerCallback(); startTimerHz (40);
 }
-void PluckEditor::paint (Graphics& g) { g.fillAll (dark); }
-void PluckEditor::resized() { back->setTransform (AffineTransform::scale ((float) getWidth() / width)); }
+void PluckEditor::timerCallback()
+{
+    bench.look(); if (const int n = processor.changes; n != seen) { seen = n; bool room = false; for (auto* c : cards) c->refresh(); for (int i = 0; i < PluckProcessor::stores; ++i) room |= ! processor.kept (i); keeper.setEnabled (room); }
+    const float db = Decibels::gainToDecibels (processor.level.load(), -50.0f); const int now = roundToInt (136 * jlimit (0.0f, 1.0f, (db + 50) / 50)); const auto say = bench.pulled() ? String (bench.percent()) + "% pulled" : MidiMessage::getMidiNoteName (processor.lastNote, true, true, 3) + ", pull the string and let go"; if (now != bar || say != said) { bar = now; said = say; repaint (0, 0, getWidth(), getHeight() * 44 / height); }
+}
+void PluckEditor::paint (Graphics& g)
+{
+    g.addTransform (AffineTransform::scale ((float) getWidth() / width)); g.setImageResamplingQuality (Graphics::mediumResamplingQuality); backdrop.draw (g, 0);
+    g.setFont (art::face (18.5f, true)); art::gold (g, "Plucked Sound", { 30, 6, 156, 30 }, Justification::centredLeft); g.setFont (art::face (12, false, true)); art::gold (g, said, { 440, 7, 400, 28 }, Justification::centredLeft); g.setColour (bar > 128 ? Colour (0xffe04a30) : Colour (0xffe2a03c)); g.fillRoundedRectangle (922.0f, 19.0f, (float) bar, 5.0f, 2);
+    g.setFont (art::face (12.5f, true)); for (auto& x : groups) art::engraved (g, x.title, x.area.toFloat().withTrimmedLeft (22).withTrimmedTop (4).withHeight (18), Justification::centredLeft);
+    g.setFont (art::face (11)); for (auto& c : controls) if (c.label.isNotEmpty()) { const auto r = c.part->getBounds().toFloat(); art::engraved (g, c.label, { r.getX() - (c.slider ? 6.0f : -2.0f), r.getY() - (c.slider ? 14.0f : 17.0f), r.getWidth() + 12, 15 }, c.slider ? Justification::centred : Justification::centredLeft); }
+}
+void PluckEditor::resized() { content.setBounds (0, 0, width, height); content.setTransform (AffineTransform::scale ((float) getWidth() / width)); }

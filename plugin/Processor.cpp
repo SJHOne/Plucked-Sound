@@ -32,10 +32,10 @@ PluckProcessor::PluckProcessor() : AudioProcessor (BusesProperties().withOutput 
 bool PluckProcessor::isBusesLayoutSupported (const BusesLayout& l) const { const auto& s = l.getMainOutputChannelSet(); return l.inputBuses.isEmpty() && (s == AudioChannelSet::mono() || s == AudioChannelSet::stereo()); }
 void PluckProcessor::prepareToPlay (double sampleRate, int) { engine.prepare (sampleRate); asked = -1; wheel = 0; }
 
-pluck::Settings PluckProcessor::settings() const
+pluck::Settings PluckProcessor::settings (bool still) const
 {
     pluck::Settings s; auto& p = s.pluck; p.kind = (int) value ("string"); p.tape = value ("way") < 0.5f; p.place = value ("place"); p.pick = std::pow (2.0, (value ("pick") - 5) / 2.5); p.ring = std::pow (2.0, (value ("ring") - 5) / 1.7); p.body = value ("body") / 5; p.slack = value ("slack") <= 5 ? value ("slack") / 5 : 1 + (value ("slack") - 5) * 0.8; p.buzz = value ("buzz") / 10; p.recorded = std::pow (2.0, value ("recorded") / 12);
-    s.vary = value ("vary") / 10; s.one = value ("one") > 0.5f; s.glide = value ("slide") / 1000; s.cutAtRelease = value ("release") > 0.5f; s.over = value ("over") > 0.5f; s.bend = std::pow (2.0, wheel / 12);
+    s.vary = value ("vary") / 10; s.one = value ("one") > 0.5f; s.glide = value ("slide") / 1000; s.cutAtRelease = value ("release") > 0.5f; s.over = value ("over") > 0.5f; s.bend = still ? 1 : std::pow (2.0, wheel / 12);
     const auto beats = [&] (int i) { return stepBeats (i) * 60 / tempo; }; s.chop = value ("chop") > 0.5f ? beats ((int) value ("choplength")) : 0;
     s.ring = { value ("ringmod") > 0.5f, value ("ringway") < 0.5f, value ("ringhz"), value ("ringratio"), value ("ringmuch") / 10, value ("ringrough") / 10 };
     s.filter = { value ("filter") > 0.5f, value ("lowcut"), value ("highcut"), value ("lift"), value ("lifthz") };
@@ -55,7 +55,7 @@ void PluckProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& messa
         for (; next != messages.end() && (*next).samplePosition <= i; ++next)
         {
             const auto m = (*next).getMessage();
-            if (m.isNoteOn()) { engine.on (m.getNoteNumber(), m.getFloatVelocity(), s); lastNote = m.getNoteNumber(); ++plucks; } else if (m.isNoteOff()) engine.off (m.getNoteNumber(), s);
+            if (m.isNoteOn()) { engine.on (m.getNoteNumber(), m.getFloatVelocity(), s); lastNote = m.getNoteNumber(); lastHard = m.getFloatVelocity(); ++plucks; } else if (m.isNoteOff()) engine.off (m.getNoteNumber(), s);
             else if (m.isPitchWheel()) { wheel = 2.0 * (m.getPitchWheelValue() - 8192) / 8192; s.bend = std::pow (2.0, wheel / 12); } else if (m.isAllNotesOff() || m.isAllSoundOff()) engine.allOff();
         }
         out[i] = (float) engine.next (s); peak = jmax (peak, std::abs (out[i]));
@@ -64,8 +64,51 @@ void PluckProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& messa
     level = (float) engine.loudness(); hertz = (float) engine.hertzNow();
 }
 
-void PluckProcessor::getStateInformation (MemoryBlock& block) { if (auto xml = state.copyState().createXml()) copyXmlToBinary (*xml, block); }
-void PluckProcessor::setStateInformation (const void* data, int size) { if (auto xml = getXmlFromBinary (data, size); xml != nullptr && xml->hasTagName (state.state.getType())) state.replaceState (ValueTree::fromXml (*xml)); }
+// Stores.
+bool PluckProcessor::kept (int i) const { return isPositiveAndBelow (i, (int) stores) && store[(size_t) i].isValid(); }
+void PluckProcessor::keep (int i)
+{
+    if (! isPositiveAndBelow (i, (int) stores)) return; ValueTree t ("STORE"); t.setProperty ("place", i, nullptr); t.setProperty ("note", lastNote.load(), nullptr);
+    for (auto* raw : getParameters()) if (auto* p = dynamic_cast<RangedAudioParameter*> (raw)) if (p->getParameterID() != "output") t.setProperty ("p_" + p->getParameterID(), p->convertFrom0to1 (p->getValue()), nullptr);
+    store[(size_t) i] = t; ++changes;
+}
+void PluckProcessor::recall (int i)
+{
+    if (! kept (i)) return; const auto& t = store[(size_t) i]; lastNote = jlimit (0, 127, (int) t["note"]);
+    for (auto* raw : getParameters()) if (auto* p = dynamic_cast<RangedAudioParameter*> (raw)) if (const Identifier id ("p_" + p->getParameterID()); t.hasProperty (id)) if (const float v = p->convertTo0to1 ((float) t[id]); std::abs (v - p->getValue()) > 1e-6f) { p->beginChangeGesture(); p->setValueNotifyingHost (v); p->endChangeGesture(); }
+}
+void PluckProcessor::clear (int i) { if (kept (i)) { store[(size_t) i] = {}; ++changes; } }
+float PluckProcessor::stored (int i, const char* id) const { return kept (i) ? (float) store[(size_t) i].getProperty (Identifier ("p_" + String (id)), 0.0f) : 0; }
+int PluckProcessor::storedKind (int i) const { return jlimit (0, pluck::things - 1, roundToInt (stored (i, "string"))); }
+float PluckProcessor::storedPlace (int i) const { return stored (i, "place"); }
+int PluckProcessor::storedNote (int i) const { return kept (i) ? (int) store[(size_t) i]["note"] : 0; }
+String PluckProcessor::describe (int i) const
+{
+    if (! kept (i)) return "Empty"; StringArray s { pluck::thing (storedKind (i)).name }; for (auto& [id, name] : std::initializer_list<std::pair<const char*, const char*>> { { "over", "turned over" }, { "chop", "chopped" }, { "ringmod", "ring modulator" }, { "filter", "filter" }, { "echo", "echo" }, { "plate", "plate" } }) if (stored (i, id) > 0.5f) s.add (name); return s.joinIntoString (", ");
+}
+std::vector<float> PluckProcessor::rendered (double rate) const
+{
+    auto e = std::make_unique<pluck::Engine>(); e->prepare (rate); const auto s = settings (true); e->on (lastNote, lastHard, s, true); std::vector<float> y; const int most = (int) (rate * 15), least = (int) (rate * 0.25), wait = (int) (rate * 1.5); int quiet = 0;
+    // Until it has died away, echoes and all; the longest gap between echoes is 2 seconds.
+    const int patience = s.echo > 0 ? (int) (rate * (s.echoTime + 0.3)) : s.plate > 0 ? wait / 2 : least; for (int i = 0; i < most && (e->sounding() > 0 || quiet < patience); ++i) { y.push_back ((float) e->next (s)); quiet = std::abs (y.back()) < 0.0003f ? quiet + 1 : 0; if (quiet > rate * 3) break; }
+    y.resize (y.size() - (size_t) jmax (0, quiet - (int) (rate * 0.02))); const int fade = jmin ((int) y.size(), (int) (rate * 0.05)); for (int i = 0; i < fade; ++i) y[y.size() - 1 - (size_t) i] *= (float) i / (float) fade; return y;
+}
+bool PluckProcessor::writeWav (const File& f) const
+{
+    const auto y = rendered (48000); if (y.empty() || ! f.getParentDirectory().createDirectory() || ! f.deleteFile()) return false; std::unique_ptr<OutputStream> out = f.createOutputStream(); if (out == nullptr) return false;
+    WavAudioFormat wav; auto w = wav.createWriterFor (out, AudioFormatWriterOptions().withSampleRate (48000).withNumChannels (1).withBitsPerSample (24)); if (w == nullptr) return false; const float* const data[] = { y.data() }; return w->writeFromFloatArrays (data, 1, (int) y.size());
+}
+
+void PluckProcessor::getStateInformation (MemoryBlock& block)
+{
+    auto t = state.copyState(); t.setProperty ("lastnote", lastNote.load(), nullptr); for (auto& s : store) if (s.isValid()) t.appendChild (s.createCopy(), nullptr); if (auto xml = t.createXml()) copyXmlToBinary (*xml, block);
+}
+void PluckProcessor::setStateInformation (const void* data, int size)
+{
+    auto xml = getXmlFromBinary (data, size); if (xml == nullptr || ! xml->hasTagName (state.state.getType())) return; auto t = ValueTree::fromXml (*xml);
+    for (auto& s : store) s = {}; for (int i = t.getNumChildren(); --i >= 0;) if (auto c = t.getChild (i); c.hasType ("STORE")) { t.removeChild (i, nullptr); if (const int at = c["place"]; isPositiveAndBelow (at, (int) stores)) store[(size_t) at] = c; }
+    lastNote = jlimit (0, 127, (int) t.getProperty ("lastnote", 40)); state.replaceState (t); ++changes;
+}
 
 // Each lists only what differs from the standard settings, which are the steel wire copied on tape. In the order of the trials.
 struct Preset { const char* name; std::vector<std::pair<const char*, double>> values; };

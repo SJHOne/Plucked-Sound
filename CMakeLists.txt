@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(PluckedSound VERSION 0.1.0 LANGUAGES C CXX)
+project(PluckedSound VERSION 0.2.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -31,6 +31,10 @@ if(PLUCK_BUILD_PLUGIN)
   FetchContent_MakeAvailable(JUCE)
 
 
+  # Rendered artwork, made by art/bench.py and art/pack.py.
+  file(GLOB PLUCK_IMAGES CONFIGURE_DEPENDS art/images/*)
+  juce_add_binary_data(artwork HEADER_NAME ArtData.h NAMESPACE artdata SOURCES ${PLUCK_IMAGES})
+
   # The codes identify the plugin inside saved songs. Never change them.
   juce_add_plugin(PluckedSound
     PRODUCT_NAME "Plucked Sound"
@@ -47,14 +51,14 @@ if(PLUCK_BUILD_PLUGIN)
   target_compile_definitions(PluckedSound PUBLIC
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
   target_link_libraries(PluckedSound
-    PRIVATE pluck_dsp juce::juce_audio_utils
+    PRIVATE pluck_dsp artwork juce::juce_audio_utils
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
 
   # The plugin's own code: saving, presets, and plucking with pretend mouse events.
   juce_add_console_app(plugin_tests PRODUCT_NAME "plugin_tests")
   target_sources(plugin_tests PRIVATE tests/plugin_tests.cpp)
-  target_link_libraries(plugin_tests PRIVATE PluckedSound pluck_dsp juce::juce_audio_utils)
+  target_link_libraries(plugin_tests PRIVATE PluckedSound pluck_dsp artwork juce::juce_audio_utils)
   add_test(NAME plugin COMMAND plugin_tests)
 
   # Loads the built VST3 as a DAW would.

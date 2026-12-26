@@ -1,6 +1,10 @@
 # Plucked Sound: VST3 instrument
 
-**Status:** steps 1 to 4 built, 2026-12-26, version 0.1.0, installed for Cubase, **to be tried by Stephen**. The trials (step 1): "All the sounds are very interesting, and if possible we should include these as options." All are presets. Next: his verdict, then stores and WAV (5), graphics (6). The drone waits.
+**Status:** steps 1 to 6 built, 2026-12-26, version 0.2.0, installed for Cubase. Stephen on 0.1.0: "sounds great, proceed". Stores, WAV, About and the graphics are **to be tried by him**. Next: the Studio (7), manual, Help and release (8). The drone waits.
+
+**Settled while building steps 5 and 6:** a store keeps a whole sound with its key, not a stroke: the sound is all in the settings. A click keeps on an empty card, and brings back and plays a full one. The graphics went straight into the plugin, with no mock-up first. **About** says "Inspired by the plucked strings of Delia Derbyshire and Dick Mills"; ask whether he wants a dedication or a quotation.
+
+**Artwork:** `art/bench.py` (Blender, about a minute), then `art/pack.py`. The knobs are the ones made for Piano Scrape.
 
 **To build and check:** `sh build/full.sh`. `trial/against.py` compares the engine with the approved trials; `tests/check.sh` runs every check at once.
 
