@@ -1,6 +1,6 @@
 # Plucked Sound: VST3 instrument
 
-**Status:** steps 1 to 6 built, 2026-12-26, and the manual and Help of step 8; version 0.3.0, installed for Cubase. Stephen on 0.1.0: "sounds great, proceed"; on 0.2.0: "Sounds great". The manual is made by `manual/build.py`, and is packed in the plugin. On GitHub since 2026-12-26: private repository `SJHOne/Plucked-Sound`, draft release v0.3.0; Stephen publishes. Left: the Studio (7). The drone waits.
+**Status:** steps 1 to 6 built, 2026-12-26, and the manual and Help of step 8; version 0.3.0, installed for Cubase. Stephen on 0.1.0: "sounds great, proceed"; on 0.2.0: "Sounds great". The manual is made by `manual/build.py`, and is packed in the plugin. On GitHub since 2026-12-26: public repository `SJHOne/Plucked-Sound` since 2026-12-27, with 0.3.1. Left: the Studio (7). The drone waits.
 
 **Settled while building steps 5 and 6:** a store keeps a whole sound with its key, not a stroke: the sound is all in the settings. A click keeps on an empty card, and brings back and plays a full one. The graphics went straight into the plugin, with no mock-up first. **About** says "Inspired by the plucked strings of Delia Derbyshire and Dick Mills"; ask whether he wants a dedication or a quotation.
 

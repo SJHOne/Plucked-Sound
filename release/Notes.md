@@ -1,3 +1,5 @@
+**New in 0.3.1:** a neater About card, and the maker’s name is now Radiophonic Instruments, the same for the whole family, so that your music program can list them together. It sounds the same as before, and your songs will find it as usual.
+
 The first release: a steel wire, a tea chest and a rubber band to pluck, and what a tape room can make of them. A VST3 instrument for 64-bit Windows.
 
 - Pull the string with the mouse and let go, or play it from a keyboard
