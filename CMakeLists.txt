@@ -38,7 +38,7 @@ if(PLUCK_BUILD_PLUGIN)
   # The codes identify the plugin inside saved songs. Never change them.
   juce_add_plugin(PluckedSound
     PRODUCT_NAME "Plucked Sound"
-    COMPANY_NAME "Plucked Sound Project"
+    COMPANY_NAME "Radiophonic Instruments"     # shared by all of them, so that hosts can list them together
     BUNDLE_ID "local.pluckedsound.plugin"
     PLUGIN_MANUFACTURER_CODE Hpls
     PLUGIN_CODE Pls1
